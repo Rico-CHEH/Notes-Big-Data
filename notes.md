@@ -950,4 +950,87 @@ This provides space and performance efficiencies
  - nested vs flat
  - textual vs binary
 
-## Chapter 9
+## Chapter 8
+MapReduce has 3 phases: Map, Shuffle and Reduce
+Performing MapReduce should end/involve a lot of small files 
+instead of a big file, to prevent BIG network errors
+End result could be stored in shards in Object Storage or HDFS with 
+files larger than block size
+
+### Querying
+Data flowing in parallel      = MAP
+Data flowing like spaghetti   = shuffle
+Reduce is a map-like phase
+
+### MapReduce Model
+input/intermediate/output data = key-value pairs
+ - keys might not be unique
+ - keys might not be sorted
+
+Keys and types are known at compile-time, no requirement to be the 
+same type across types of data
+
+Task is processing a partition, sequentially within task
+Slot corresponds to a CPU core and some Memory, processes tasks seq.
+Parallelims occurs accross slots
+
+If map task fail, task can be reassigned. Otherwise, when task is
+finished another one is assigned to the slot
+
+MapReduce API gives the option to partially read a block, for the 
+last block that isnt exactly 128MB.
+
+#### Steps
+ 1. Split data
+ 2. Each key-value goes through map function (in batches, on each split)
+ 3. Sort by key
+ 4. Resplit by key (some splits might have more than 1 key)
+ 5. Call reduce on every new split, may output 0+ pairs
+
+### Architecture
+On a cluster, same centralized architecture as HDFS and HBase
+ - JobTracker & TaskTracker
+
+JobTracker usually runs in the same node as NameNode
+TaskTracker usually runs in the same node as DataNode
+
+If using HDFS, there usually is a replica of current block in
+the same machine
+When memory is full, intermediate pairs are sorted by key and
+flushed to disk as a Sequence File
+As more Files get Flushed, they get merged and compacted
+
+After the map phase, the TaskTrackers run an HTTP server listening
+for connections, to ship the intermediate data with the appropriate
+data.
+
+After reduce phase, each partition gets output to a shard
+
+### Mapping File to Pairs
+For DBMS can be interpreted with key-value pair
+ - where key = primary key
+
+Txt -> key-value pair
+ - Cut by line (or more efficiently by reading N lines at a time)
+ - (key, value) = (start position, line)
+
+ - Cut by char (e.g. ' '), 
+ - (key, value) = (first word, second word)
+
+**NOTE:** MapReduce is not aware of syntax, this means responsibility of
+parsing the text (in case of JSON) is passed to user
+
+### Optimizing
+Within the map phase, we can combine, to reduce space and precompute
+some of the work in the reduce phase
+Combine function is provided by user as well, sorto of "compress"
+function.
+Might be called at every flush to Sequence File, but no guarantee.
+
+Most cases:
+ - combine = reduce
+ - since usually type(intermediate) = type(output)
+ - and usually reduce is associative and commutative
+
+### Implementation
+Java has it as Mapper and Reducer
