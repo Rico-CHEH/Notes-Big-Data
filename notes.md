@@ -1034,3 +1034,106 @@ Most cases:
 
 ### Implementation
 Java has it as Mapper and Reducer
+
+## Chapter 9
+### Limitations of MapReduce
+JobTracker has a lot of responsibility:
+ - Resource management
+ - Scheduling
+ - Monitoring
+ - Job lifecylce
+ - Fault tolerance
+
+Issues:
+ - Doesn't scale well, breaks after 4K nodes and 40K tasks
+ - Bottleneck at the JobTracker level
+ - Hard to design system that is great everywhere
+ - Resources are taken at compile-time, so many parts of the cluster are idle
+ - In theory Map != Reduce, although in practice Map ≃ Reduce
+
+### YARN
+Yet Another Resource Negotiator:
+ - Gives generic support for allocating resources
+ - Made for optimizing resource and cost
+
+Centralized architecture (ResourceManager & NodeManager)
+
+NodeManagers provide slots known as containers
+ - Send heartbetas to ResourceManager
+
+ResourceManager:
+ - Assigns one of the containers to be the _ApplicationMaster_, which
+ allows the JobTracker to not take care of it
+ - ApplicationMaster communicates with the ResourceManager to reserve
+ and use more containers
+
+Can have multiple ApplicationMasters running concurrenty. Allows for
+multiple applications to run at the same time in the same cluster
+(i.e. multi-tenancy).
+
+### Resource Management
+ApplicationMaster can request and release containers, if request is 
+granted by the ResourceManager (even partly granted) it receives a token
+and communicates with the corresponding NodeManager by sending the token
+to authorize the action. And the ApplicationMaster then sends over the
+code that needs to be run.
+
+slot != container
+containers have several cores (but they use the same memory) and 
+can run multiple tasks concurrently i.e. a container might have 
+multiple slots.
+
+10 containers with 4 cores > 40 containers with 1 core
+
+When the map phase is near to end:
+ - ApplicationMaster starts allocating containers for the Reduce phase
+ and shuffling
+ - Once Reduce phase ends, the containers are freed
+
+MapReduce 2 support 10K nodes and 100K tasks, over 2x improvement
+
+Note:
+ - If container crash, might need to reallocate a container
+ - If data loss during Reduce phase, might have to restart the
+ entire job
+
+### Scheduling
+ResourceManager grants resources based on:
+ - Capacity guarantees
+ - Fairness
+ - SLA (Service Level Agreements)
+
+ResourceManager does:
+ - Aims to maximize cluster utilization
+ - Provides interface to clients and maintains a queue with statistics
+ - Keeps track of available NodeManagers and status
+ - Does not monitor tasks 
+
+Types of schedules:
+ - FIFO     -> Run application on entire cluster, move to next one
+ - Capacity -> Parition cluster into sub-clusters (not necessarily 
+ identical), each running FIFO
+   - Can exist in dynamically where resources can be lent
+   - Can also have sub-sub-clusters
+ - Fair     -> Uses economic and game theory; dynamic allocation
+
+#### Fair Scheduling
+Steady Fair Share:
+ - Share of the cluster officially allocated. Static, decided by
+ the departments.
+
+Instantaneous Fair Share:
+ - Share of the cluster that is ideal for the dept, according to game
+ and economic theory at any point in time
+ - Changes constantly based on the state of the cluster
+
+Current Share:
+ - Share of the cluster actually used
+ - Not necessarily equal to Instantaneous Fair Share
+
+Uses _Dominant Resource Fairness_ algorithm
+Calculates cluster use by calculating the percentage of the 
+dominant resource 
+Grants requests to get close to the fair ratio
+
+## Chapter 10
