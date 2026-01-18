@@ -1137,3 +1137,137 @@ dominant resource
 Grants requests to get close to the fair ratio
 
 ## Chapter 10
+We allow the dataflow to be any DAG
+We refer to intermidiate data as _resilient disributed datasets_ (RDD)
+ - Resilient: they are in memory or disk, and can be recomputed 
+ if necessary
+ - Distributed: partitioned and spread over multiple machines
+
+RDDs, can be (ordered) collections of anything.
+Constraint, values in the same RDD share the same static type (allows
+polymorphism)
+
+### Lifecycle
+1. Creation
+   - By reading a dataset from disk/cloud storage/DFS/RDBMS/on the fly
+2. Transformation
+   - Can transform RDD into RDD
+3. Action
+   - Storing, or printing to screen
+   - Can be stored to a sharded dataset, as text or binary object
+
+RDDs are lazy f(RDD) does nothing, until an action is triggered
+
+### Example Transformations
+#### Unary Transformations
+`filter(RDD, g)`:          Filters based on g
+`map(RDD, g)`:             Applies g to the RDD
+`flatmap(RDD, g)`:         Applies g to the RDD and flattens
+`distinct(RDD)`:           Eliminates duplicates in the input
+`sample(RDD)`:             Sample the input into smaller list
+
+#### Binary Transformations
+`union(s1, s2)`:           Gives s1 union s2
+`intersection(s1, s2)`:    Gives s1 intersection s2
+`substraction(s1, s2)`:    Gives s1 setminus s2
+
+#### Pair Transformations
+Transformations on RDDs of pairs
+`key(s)`:                  Gives the keys of s
+`values(s)`:               Gives the values of s
+`reduceByKey(s, f)`:       Reduces the values that have the same key
+`groupByKey(s)`:           Group the values with the same key into array
+`sortByKey(s, f)`:         Sorts RDD by key
+`mapValues(s, f)`:         Map the values
+`join(s, s1)`:             Joins the values that has the same keys
+`subractByKey(s, s1)`:     s setminus s2, based on the key
+
+### Actions
+`collect(s)`:              Collects RDD into list
+`count(s)`:                Counts (in parallel) total items
+`countByValue(s)`:         Counts (in parallel) amount of each value
+`take(s, n)`:              Returns first n values into list
+`top(s, n, f)`:            Returns largest n values into list
+`takeOrdered(s, n, f)`:    Returns smallest n values into list
+`takeSample(s)`:           Returns randomly picked n values into list
+`reduce(s, f)`:            Reduces
+
+#### Actions Pair Transformation
+`countByKey(s)`:           Returns count per key in list of key-value
+`lookup(s, k)`:            Returns value(s) associated with k
+
+### Architecture
+Narrow dependency transformation, is a transformation where each output
+value requires a single input
+It is easily parallelizable, every input is independent
+(easy example `map`)
+
+By default, if transformation is applied to RDD created from HDFS,
+each partition is an HDFS block
+
+Evaluation is similar to MapReduce + YARN (containers are called 
+executors)
+
+Chained narrow dependency transformations are evaluated in one go
+if we want f(g(s)), we dont have intermediate data g(s)
+This chain is called _stage_
+
+Can specify number of executors, cores and memory on the command line
+```
+spark-submit
+   --num-executors 42
+   --executor-cores 2
+   --executor-memory 3G
+   my-application.jar
+```
+
+### Shuffling
+Wide-dependency transformations (not narrow-dependency)
+Requires shuffling
+
+### Spark Optimizations
+Pinning RDDs:
+ - if intermediary data is required for evaluation of other rdd, its
+ evaluation is pinned, to avoid recomputing it. Can be done in mem or
+ disk. But not always possible.
+
+Pre-Partitioning:
+??
+
+### Dataframes
+Spark can be used for JSON or other. However burden is put on
+the user. Requires to reimplement all the needed primitives (e.g. 
+parsing JSON)
+
+Dataframes can be seen as a RDD of rows, uses sparkSQL to query 
+dataframes. Useful as they can be optimized by Spark due to known
+schema and since they are stored column-wise.
+
+SparkSQL gets converted to DF transformations then to a query plan.
+Catalyst (optimizer) can then find many ways to make the execution
+faster
+
+Example: if spark notices that columns are no longer used after a 
+certain point, they might be dropped ("projecting away")
+
+Spark infers automatically the schema of JSON after reading
+_JSON Lines_ file which adds overhead
+
+Also possible to convert DF to RDD (easily), converse is hard, esp when
+not using Scala 
+
+No guarantee that DF transformations will happen in the declared order
+
+### SparkSQL
+dialect of SQL,      with limitations (no OFFSET clause)
+GROUP BY, ORDER BY   trigger a shuffle
+SORT BY,             sorts rows within each partition without shuffling
+DISTRIBUTE BY,       repartitions the data
+   CLUSTER BY, is DISTRIBUTE BY SORT BY 
+EXPLODE(arr),        Creates deduplicates each entry with each element
+   of the array
+LATERAL VIEW,        More general EXPLODE
+
+Possible to "unnest" structs with the '.' notation
+
+## Chapter 11
