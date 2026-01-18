@@ -1271,3 +1271,189 @@ LATERAL VIEW,        More general EXPLODE
 Possible to "unnest" structs with the '.' notation
 
 ## Chapter 11
+Document Stores meant to get closer to a RDBMS for collection of trees
+Mapping trees as tables is intractable
+
+Therefore important features:
+ - Discovering schemas
+ - Doesn't contain documents (millions or billions) each <= ~16MB
+ - Schema not required
+   - Can provide schema, to validate documents before adding documents
+   (schema-on-write), can also be added after, or while processing data
+   (schema-on-read)
+ - Operations:
+   - Selection
+   - Projection
+   - Aggregation
+   - Sorting
+ - No optmized for join, or not even allowed
+
+Examples: MongoDB, CouchDB, ElasticSearch...
+
+Mongo sorts:
+ - Null
+ - Numbers
+ - Strings
+ - Objects
+ - Arrays
+ - Binary data 
+ - Object ids
+ - Boolean
+ - Dates
+ - Timestamps
+
+### Physical Storage MongoDB
+Stores JSON in binary (BSON).
+ - (null, true false) are single bytes
+ - Can support dates
+
+CRUD paradigm = Create Update Read Delete
+
+Each object has special field "__id" (12-byte size)
+
+### Code
+```js
+// inserting
+db.scientists.insertOne(
+   { "name" : "Einstein" }
+)
+db.scientists.insertMany(
+   { "name" : "Einstein" },
+   { "name" : "Your mom" }
+)
+
+// ----------------------
+
+db.collection.find()    // SELECT * FROM collection
+                        // Returns pointer to collection
+
+// ----------------------
+db.collection.find({"name": "Einstein})   // Selection
+// Also matches if "name" : ["Einsten", "your mom in a bikini"]
+
+// OR conditional
+// Can use $in for ORs on single fields
+db.collection.find(
+   { "$or" : [ 
+      { "Theory":"Relativity" },
+      { "Last":"Einstein" } 
+      ] 
+   }
+
+)
+
+// >=
+db.collection.find(
+   {
+      "num" : {"$gte" : 100}     // >= 100
+   }
+).count()                        // counts the number of elements
+
+// -----------------------
+// Projection
+db.collection.find(
+   {"name": "Einstein"},
+   {"name": 1}             // only include name in output (and __id)
+   // Cannot mix 0 and 1s, excpet for _id
+)
+
+
+// Sorting
+db.collection.find(
+   {"name": "Einstein"}
+).sort(
+   {
+      "num": 1,            // First sort num ascending
+      "name": -1           // Then sort on name descending
+   }
+).skip(30).limit(10)       // Skips 30 and limit to 10
+
+// Distinct
+db.scientist.distinct("name") // all distinct value of one field
+
+// Nested query
+db.scieentits.find(
+   {
+      "Name.First" : "Albert"
+   }
+)
+
+//------------------------
+// INSERTING
+db.scientists.deleteOne({ "name": "Einstein"})
+db.scientists.deleteMany({ "name": "Einstein"})
+
+//-------------------------
+// UPDATING ($set, $unset, $replaceWith)
+db.scientists.updateOne(
+   { "name": "Einstein"},           // filter
+   { "$set": {"Century": 20} }      // setter 
+)
+db.scientists.updateMany(
+   { "name": "Einstein"},
+   { "$set": {"Century": 20} }
+)
+
+//-------------------------
+db.scientists.aggregate(
+   { $match : { "Century" : 20 } },    // Where
+   { $group : {
+      "Year" : "$year",                // group by
+      "Count" : { "$sum" : 1 }         // sum(count)
+      } 
+   },
+   { $sort : { "Count" : -1 } },       // order by
+   { $limit : 5 }                      // limit 
+)
+```
+
+### Architecture
+Collections can be sharded (determined by 1+ fields)
+Similar as in HBase
+Shards are stored in different physical location
+Fields must be organized in tree index structure
+
+Replica set = nodes running MongoDB server process (all have copy of 
+same data)
+Each shard of each collection goes to exactly 1 replica set
+
+Writing is done similarly as in dynamo with the W parameter
+
+### Indices
+Fastens search and range queries
+
+#### Hashing
+This is done through value hashing, and stored in hash table
+value -> list[document]
+
+building indices can be done (a)synchronously which makes the document
+store (un)available during build time
+
+#### Tree indices
+Uses B+ trees,
+ - can have a large number of children
+ - Nodes roughly size of a block (minimizes disk accesses)
+ - all leaves must be the same depth
+ - All nodes must have between d+1 and 2d+1 children (except root)
+ - leaves make up an ordered list
+
+#### Creating indices
+by default done on "__id"
+
+For hashing
+```json
+db.scientists.createIndex(
+   { "Name.Last" : "hash" }
+)
+```
+
+For Tree (1 asc), -1 desc 
+Can also do secondary tree indices
+```json
+db.scientists.createIndex(
+   { "Name.Last" : 1 },
+   { "Name.First" : -1 }
+)
+```
+
+## Chapter 12
