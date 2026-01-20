@@ -1457,3 +1457,244 @@ db.scientists.createIndex(
 ```
 
 ## Chapter 12
+JSONiq made for querying denormalized data (XQuery for JSON)
+Alternatives, using imperative lang. or dot-SQL
+
+Query lang features:
+ - Declarative
+ - Functional
+ - Set-Based
+
+### Code JSONiq
+```jsoniq
+// Variable declaration
+let $i := 1
+return $i + 2
+
+// Array index (1-indexed)
+return [1,2,3][[1]]         
+
+// Seq return
+{ foo: [3,4,5] }.foo[]
+
+// shorthand seq (both inclusive
+1 to 4
+
+// Loops 
+for $i in 1 to 3
+return { string($i): $i }
+
+// Files
+json-file(<path>)
+parquet-file(<path>)
+
+// Filtering
+[{"a": 0}, {"a": 1}][].a[$$ = 1]
+
+// Sequence indexing
+[{"a": 0}, {"a": 1}][].a[1]
+
+// Seq
+(1,2,3)
+
+// Gets sequence from collection
+collection(<url>)
+
+// Gets distinct keys from seq
+keys()
+
+// Gets distinct
+distinct-values((1,2,3,3))
+
+// Count num elements in seq
+count((1,2,3))
+```
+
+### Data Model
+JSONiq always returns a seq of items (not necessarily structured)
+
+Cannot have sequences of sequences, but scale to billions of items.
+Arrays can store arrays
+empty seq != null
+
+Aggregation has functions such as: count, sum, avg, min, max
+
+Atomic values/obj/arrays are constructed with the exact same 
+syntax as JSON
+If involved types of an operation are inconsistent returns empty seq
+if null is involved, returns null
+Date + Period = Date
+
+```jsoniq
+>>> ([1,2], [3,4])[2]
+[3,4]
+
+>>> ([1,2], [3,4])[[2]]
+(2,4)
+
+>>> (3,4,5,6,7)[position() le 3]
+(3,4,5)
+
+// Casting
+>>> nonNegativeInteger("42")
+42
+>>> "42" as nonNegativeInteger
+
+// Sequences (parentheses optional)
+>>> 1,2,{ "foo": 3 },4
+1
+2
+{ "foo": 3 }
+4
+
+// Division and Integer division and mod
+>>> 5 div 2
+2.5
+>>> 5 idiv 2
+2
+>>> 5 mod 2
+1
+
+// String concatenation
+>>> "foo" || "bar"
+"foobar"
+>>> concat("foo", "bar")
+
+// String manipulation
+>>> string-join(("foo", "bar"), "-")
+"foo-bar"
+>>> substr("foobar", 4, 3)
+"bar"
+>>> string-length("foobar")
+6
+
+// Value comparison
+>>> 1 + 1 eq 2
+true
+>>> 6*7 ne 21*2
+false
+>>> 234 gt 123
+true
+```
+
+### Logic
+```jsoniq
+// all
+every $i in 1 to 10
+satisfies $i gt 0
+
+// any
+some $i in 1 to 10
+satisfies $i gt 5
+
+// eq
+>>> (1, 2, 3, 4, 5) = 1
+true
+>>> (1, 2, 3, 4, 5) eq 1
+true
+```
+
+Precedence (low first)
+ 1.  Comma
+ 2.  Data Flow (FLOWR, if-then-else, switch, ...)
+ 3.  Logic
+ 4.  Comparison
+ 5.  String concatenation
+ 6.  Range
+ 7.  Arithmetic
+ 8.  Path expressions
+ 9.  Filter predicates, dynamic function calls
+ 10. Literals, constructors and variables
+ 11. Function calls, named function references, inline functions
+
+### FLOWR Expressions
+For Let Order by Where Return
+```jsoniq
+>>> project({"a": 1, "b": 2}, ("a"))
+{"a": 1}
+
+>>> order by $x ascending
+>>> order by $x descending
+>>> order by $x ascending empty greatest
+>>> order by $x ascending empty least
+>>> order by $x, $y
+
+
+>>> for $x in -2 to 2
+   let $square = $x * $x
+   order by $square
+   return { "number": $x, "square": $square }
+
+{ "number" : 0, "square" : 0 }
+{ "number" : -1, "square" : 1 }
+{ "number" : 1, "square" : 1 }
+{ "number" : -2, "square" : 4 }
+{ "number" : 2, "square" : 4 }
+```
+
+FLOWR expression are internally implemented as Spark Dataframes
+
+Regexes
+```
+>>> let $x as integer* := (1,2,3)
+
+>>> ([1], [2,3]) instance of array+
+true
+
+>>> "3.14" castable as decimal
+true
+
+// equivalent to asser
+>>> (1,2,3) treat as integer+
+
+// typeswitch switches on type
+>>> typeswitch($x)
+   case integer+ return "integers"
+   case string return "string"
+   default return "other"
+
+// Function (argument and return types are optional)
+declare function is-big-data($threshold as integer,
+   $objects as object*
+) as boolean {
+count($objects) > $threshold
+};
+
+// declaring user defined types
+declare type local:histogram as {
+   "commits": "short"
+   "count": "short"
+};
+
+// Validating types
+validate type local:histogram* {
+   <flowr exp>
+}
+```
+
+`cast` does not cast an entire sequence
+
+### Architecture
+#### Static Phase
+AST transforms into expression tree (every node is expression or clause)
+
+Optimizations happens on the expression tree
+user defined functions are inlined
+
+Post optimizations, DB decides the mode of evaluation (locally,
+sequentially, in parallel, in DFs,..)
+
+Resulting expression becomes a runtime iterator tree (every node
+is a sequence of times, or a tuple stream)
+
+#### Dynamic Phase
+Asks the root of the tree to produce a sequence of items, does so 
+recursively
+
+Iterator can produce output by:
+ - materializing seq of items in local mem
+ - iterating over the seq
+ - working in parallel over the seq (stored as RDD or DF)
+ - converting the semantics to Spark SQL
+
+### Materialization
