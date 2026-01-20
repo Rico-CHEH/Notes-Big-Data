@@ -1698,3 +1698,30 @@ Iterator can produce output by:
  - converting the semantics to Spark SQL
 
 ### Materialization
+Function call           -> null
+Items' sequence         -> list[items]
+Single item sequence    -> item
+Empty item sequence     -> null
+
+### Streaming
+Use stream when too big with Iterator pattern (`open()`, `close()`,
+`hasNext()`, `next()`)
+2 constraints:
+ - Slow, one by one processing
+ - Not compatible with other clauses group by, order by 
+
+### Parallel execution
+When sequence is too big, RumbleDB does stuff in parallel
+RumbleDB squeezes runtime iterator into UDF
+
+#### Parallel DataFrames
+Homogeneous data (against a schema) gets stored in DataFrames
+for efficiency purposes
+Also used for tuple streams, and for parallelizing FLOWR clauses
+
+FLOWR DF:
+variable <- column(native or binary/serialized)
+
+#### Parallel SQL
+In some cases RumbleDB converts query into Spark SQl (faster than UDF)
+RumbleDB can switch between all the different modes
