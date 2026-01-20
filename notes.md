@@ -1725,3 +1725,111 @@ variable <- column(native or binary/serialized)
 #### Parallel SQL
 In some cases RumbleDB converts query into Spark SQl (faster than UDF)
 RumbleDB can switch between all the different modes
+
+## Chapter 13
+Graph databases generalize traversing data where there are cycles, this
+is _index free adjancency_
+
+Types of graph databases:
+ - Labeled property graph model  VS.   Triple stores
+ - Read-intensive (OLAP)         VS.   Write intensive (OLTP)
+ - Local (Single machine)  VS.   Distributed (multiple machines, shards)
+ - Native (from scratch)   VS.   Non-Native (diff underlying DB shape)
+
+### Labeled Property Graphs
+Matrix (node x edges); -1 if leaving, 1 if receiving
+Label Property graphs have:   (Nodes, edges, properties, labels)
+ - Label is a sort of tag, can be repeated
+ - Property, sort of flat JSON, cannot contain objects but can have
+   atomic array
+
+Relational tables can be Labeled property graphs
+
+### Triple Stores
+Digraph with labels, no properties. Simpler by typically larger in size
+graph = `list[edge]`
+edge (v->u) = (_subject_ (label of v), _property_ (label of edge),
+     _object_ (label of u)) 
+
+Labels = URIs | Literal | Blank
+
+### Querying
+Graph Query Language (GQL) is the new standard
+ - Main feature: finding specific subgraphs (matches)
+
+```gql
+// Binding nodes
+// 3 cols output of type NODE
+MATCH (alpha) - [:A] -> (beta) - [:B] -> (gamma)
+RETURN alpha, beta, gamma
+
+
+// Binding nodes and edges
+// columns of type RELATIONSHIP
+MATCH (alpha) - [edge1:A] -> (beta) - [edge2:B] -> (gamma)
+RETURN alpha, edge1, beta, edge2, gamma
+
+// Can return DISTINCT to avoid duplicate results
+// filter based on edge and node label
+// Can filter on node label (blue in this case) and node 
+// property ({name: 'ETH'} in this case)
+MATCH (alpha) - [:A] -> (beta) - [:B] -> (gamma: blue {name: 'ETH'})
+RETURN DISTINCT alpha, beta, gamma
+
+// Possible to match on reverse edges and different components
+// Match on longer paths
+// Match on specific tag of any length
+// Can be done with multiple matches
+MATCH (alpha) - [*1..4] -> (beta) <- [:B*] - (gamma),
+      (delta) - [:A] -> (zetta)
+RETURN alpha, beta, gamma
+
+// MATCH shortest 10 paths
+MATCH p = SHORTEST 10 (alpha: A) - [:R*] - (beta: b)
+RETURN alpha, beta 
+```
+
+Neo4j may optmize with:
+ - indices to look up nodes by label/property
+ - shortest path algorithms
+
+#### "FLOWR" Expressions
+```gql
+WITH [ { foo:1 }, { foo:2 } ] AS a  
+WITH a, a[0].foo AS c               // Requires stating vars 
+UNWIND a as b
+RETURN b
+
+WITH [ { foo:1 }, { foo:2 }, { foo:3 } ] AS a
+UNWIND a as b
+WITH b.foo + 1 AS c
+WHERE c >= 3
+ORDER BY c
+LIMIT 2
+RETURN [ c ]
+
+// Insead of RETURN can have:
+// CREATE, REMOVE or MERGE
+
+// Other keywords with:
+// UNION, WHEN, NEXT, EXIST, COLLECT, COUNT, CALL
+```
+
+### Architecture
+Similar to MongoDB with primary and secondary node
+Secondary node contain replication of graph db
+
+nodes, edges, properties and labels are stored (on the disk) on
+their respective store
+In memory, the components get connected with pointer using single/doubly
+linked lists
+
+Example Linked List: Node -> label -> property
+Example Doubly Linked List: on edges (roundabout shape)
+
+_neo4j Fabric_: Neo4j allows to connect multiple graph dbs with
+same query known as
+
+Graph sharding: nodes exist on multiple machines but with different
+edges. nodes are "teleport points".
+
