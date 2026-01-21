@@ -1833,3 +1833,123 @@ same query known as
 Graph sharding: nodes exist on multiple machines but with different
 edges. nodes are "teleport points".
 
+## Chapter 14
+Data cubes for business intelligence, detailed high-level reports, 
+(OLAP) vs. High pace of updates with consitency (OLTP)
+
+### Data Warehousing
+~Synonym to OLAP
+Distinctions:
+ 1. Subject-oriented: Focused on specific use case
+ 2. Time-variant: We can go back to see past data
+ 3. Non-volatile: Data does not move and is not updated
+ 4. Integrated: Architecture to regularly import data
+
+Companies examples: Oracle (EssBase), Microsoft (Analysis Services),
+      Databricks, Snowflake (merging data lakes and data warehouses)
+
+### ETL
+Querying outside the day-to-day systems to avoid massive slow downs.
+Each update has 3 steps:
+ - Extract: Desired data is extracted from source (using gateways)
+ - Transform: Data is transformed
+ - Load: Data is imported into data warehouse, trigger contraints 
+ checks, build indices...
+
+### Data Cubes
+Data cube = bunch of cells (or _facts_) arranged across dimensions
+cell = 1 value; combination of dimensions (_dimensional coordinates_) that 
+associate each dimension to a value (or _member_)
+
+dimensional coordinates = flat JSON object (dimension -> member)
+All cells typically have values (even if it's 0)
+
+Fact Table: Table with dims. as cols, and last col is value
+ - sliced dimensions (slicers) appear in header above
+ - diced dimensions (dicers) are the multiple dimensions of a table
+ - if complete roll-up, appears with slicers
+
+Alternative fact table, has multiple col values (called _measures_)
+can be seen as merging multiple cubes together
+
+Can switch between both tables by pivoting and unpivoting
+example:
+```csv
+who,measure, value
+Peter, Revenue, 100
+Peter, Profit, 50
+
+//  pivot is going from top table to bottom one
+//  unpivot is going from bottom table to top one
+
+who, revenue, profit
+Peter, 100, 50
+```
+
+#### Operations on Cubes
+Slicing: Can focus in a single member of a dimension
+Dicing: double entry table, (maybe has tabs)
+Roll up: Aggregate over 1 dimension, or partially
+Dimension Hierarchies: For diced tables, l-shaped
+
+### ROLAP Architecture
+Option 1: Do it from scratch, called _MOLAP_ (Multidimensional OLAP)
+Option 2: Have DB underneath, called _ROLAP_ (Relational OLAP)
+
+cube is stored as a fact table
+Also have one table per dimension (statellite tables).
+Star schema:
+ - Dimension members of the fact table are foreign keys to their
+   respective tables
+
+Snowflake schema:
+ - Star Schema
+ - Satellite tables are further normalized
+
+### SQL for Data Cubes
+MDX (MultiDimensional eXpressions) = Query Language for Data Cubes
+ - Can cross-tabulate cubit data
+ - Gets compiled to SQL when fetching for cross-tabulation
+
+Example:
+```sql
+SELECT
+[Measures].Members ON COLUMNS,
+[Location].[Geo].Members ON ROWS
+FROM [Sales]
+WHERE [Products].[Line].[Laptops].[MBP]
+```
+
+Slicing can be done with a `WHERE` clause
+Rolling up (and drilling down) can be done with a `GROUP BY` clause,
+need to use as group by keys the things that won't be rolled up
+Can build cross-tabulation tables with union of multiple queries
+or with (in postgres):
+```sql
+(SELECT Year, Brand, SUM(Quantity)
+FROM Sales
+GROUP BY GROUPING SETS (
+   (Year, Brand),
+   (Year),
+   (Brand),
+   ()
+)
+
+// or equivalently (only used in the case we want the powerset)
+SELECT Year, Brand, SUM(Quantity)
+FROM Sales
+GROUP BY CUBE (Year, Brand)
+
+// Alternative we can use this if we dont want the powerset
+SELECT Year, Brand, SUM(Quantity)
+FROM Sales
+GROUP BY ROLLUP (Year, Brand)       // only doesnt group by Brand
+```
+
+### Syntax
+Data cubes syntax is XBRL (for financial reports)
+XBRL report is made of 2 parts:
+ - Instance (list of facts), in XML/JSON/CSV/... 
+ - Taxonomy schema = list of report elements (concepts, dims, members...)
+ - Taxonomy linkbase = graph that links report elements with resources 
+   (i.e. labels)
